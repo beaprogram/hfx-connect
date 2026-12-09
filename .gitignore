@@ -40,3 +40,10 @@ docker-compose.override.yml
 # Logs
 *.log
 logs/
+
+# AI assistant instruction files (kept locally, not published)
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.cursorrules
+.cursor/
