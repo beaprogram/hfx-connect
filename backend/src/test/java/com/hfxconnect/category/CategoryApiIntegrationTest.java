@@ -8,6 +8,8 @@ import com.hfxconnect.user.Role;
 import com.hfxconnect.user.TestUserFactory;
 import com.hfxconnect.user.User;
 import com.hfxconnect.user.UserRepository;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -180,9 +182,9 @@ class CategoryApiIntegrationTest extends AbstractPostgresIntegrationTest {
 				"/api/v1/categories?page=0&size=50", CategoryPageResponse.class);
 
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-		assertThat(response.getBody().content()).extracting(CategoryResponse::name).contains(name);
 		assertThat(response.getBody().size()).isEqualTo(50);
 		assertThat(response.getBody().page()).isEqualTo(0);
+		assertThat(namesAcrossAllPages("")).contains(name);
 	}
 
 	@Test
@@ -206,13 +208,28 @@ class CategoryApiIntegrationTest extends AbstractPostgresIntegrationTest {
 		inactive.deactivate();
 		categoryRepository.saveAndFlush(inactive);
 
-		ResponseEntity<CategoryPageResponse> response = restTemplate.getForEntity(
-				"/api/v1/categories?active=false&size=100", CategoryPageResponse.class);
-
-		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-		assertThat(response.getBody().content()).extracting(CategoryResponse::name)
+		assertThat(namesAcrossAllPages("active=false&"))
 				.contains(inactiveName)
 				.doesNotContain(activeName);
+	}
+
+	/**
+	 * Collects category names from every page of a list query. The shared
+	 * integration database is never rolled back, so a category created by one
+	 * test can sort onto any page depending on which test classes ran before it.
+	 */
+	private List<String> namesAcrossAllPages(String filterQuery) {
+		List<String> names = new ArrayList<>();
+		int totalPages = 1;
+		for (int page = 0; page < totalPages; page++) {
+			ResponseEntity<CategoryPageResponse> response = restTemplate.getForEntity(
+					"/api/v1/categories?" + filterQuery + "page=" + page + "&size=" + CategoryService.MAX_PAGE_SIZE,
+					CategoryPageResponse.class);
+			assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+			response.getBody().content().forEach(category -> names.add(category.name()));
+			totalPages = response.getBody().totalPages();
+		}
+		return names;
 	}
 
 	@Test
