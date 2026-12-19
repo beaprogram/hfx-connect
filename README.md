@@ -48,6 +48,7 @@ flowchart LR
 - **Nearby search** runs `ST_DWithin` over a `geography` column with a GIST index ([ADR-012](docs/decisions/ADR-012-postgis-nearby-search-design.md)).
 - **Sessions** use a short-lived access token held in memory and a rotating refresh token in an `HttpOnly` cookie; a reused refresh token is rejected ([ADR-008](docs/decisions/ADR-008-authentication-session-architecture.md)).
 - **Authorization** is enforced by the backend's security configuration on every request. Organization ownership adds object-level checks on `/api/v1/organizations/me/**` ([ADR-009](docs/decisions/ADR-009-request-authentication-and-role-authorization.md), [ADR-017](docs/decisions/ADR-017-organization-identity-and-ownership.md)).
+- **Moderation decisions** take a row lock before checking status, so two moderators cannot decide the same submission or report. Approving a correction also locks the listing it changes, because two reports can target the same one. The trade-off is that the second reviewer waits briefly instead of failing at commit ([ADR-016](docs/decisions/ADR-016-moderation-workflow-design.md), [concurrency tests](backend/src/test/java/com/hfxconnect/moderation/ModerationConcurrencyIntegrationTest.java)).
 
 More detail: [system overview](docs/architecture/system-overview.md), [backend](docs/architecture/backend-architecture.md), [frontend](docs/architecture/frontend-architecture.md) and [security](docs/architecture/security-architecture.md) architecture.
 
