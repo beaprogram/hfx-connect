@@ -16,6 +16,7 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
 /**
@@ -81,6 +82,29 @@ class GlobalExceptionHandlerIntegrationTest extends AbstractPostgresIntegrationT
 
 		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 		assertThat(response.getBody().code()).isEqualTo("AUTHENTICATION_REQUIRED");
+	}
+
+	@Test
+	void anUnsupportedMethodReturnsMethodNotAllowedAndNamesTheSupportedOnes() {
+		ResponseEntity<ApiError> response = restTemplate.exchange(
+				"/api/v1/categories", HttpMethod.DELETE, authenticatedRequest(), ApiError.class);
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+		assertThat(response.getHeaders().getAllow()).contains(HttpMethod.GET, HttpMethod.POST);
+		assertThat(response.getBody()).isNotNull();
+		assertThat(response.getBody().code()).isEqualTo("METHOD_NOT_ALLOWED");
+	}
+
+	@Test
+	void anUnsupportedContentTypeReturnsUnsupportedMediaTypeRatherThanAServerError() {
+		HttpHeaders headers = new HttpHeaders();
+		headers.setContentType(MediaType.TEXT_PLAIN);
+		ResponseEntity<ApiError> response = restTemplate.exchange(
+				"/api/v1/auth/login", HttpMethod.POST, new HttpEntity<>("not json", headers), ApiError.class);
+
+		assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+		assertThat(response.getBody()).isNotNull();
+		assertThat(response.getBody().code()).isEqualTo("UNSUPPORTED_MEDIA_TYPE");
 	}
 
 	private HttpEntity<Void> authenticatedRequest() {
