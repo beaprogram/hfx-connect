@@ -8,6 +8,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -79,6 +81,23 @@ public class GlobalExceptionHandler {
 				HttpStatus.NOT_FOUND.value(),
 				"NOT_FOUND",
 				"The requested endpoint does not exist."));
+	}
+
+	/** {@code Allow} is required on a 405 by RFC 9110; Spring already knows the methods the path supports. */
+	@ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+	public ResponseEntity<ApiError> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+		return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).headers(ex.getHeaders()).body(ApiError.of(
+				HttpStatus.METHOD_NOT_ALLOWED.value(),
+				"METHOD_NOT_ALLOWED",
+				"This endpoint does not support the request method."));
+	}
+
+	@ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+	public ResponseEntity<ApiError> handleMediaTypeNotSupported(HttpMediaTypeNotSupportedException ex) {
+		return ResponseEntity.status(HttpStatus.UNSUPPORTED_MEDIA_TYPE).headers(ex.getHeaders()).body(ApiError.of(
+				HttpStatus.UNSUPPORTED_MEDIA_TYPE.value(),
+				"UNSUPPORTED_MEDIA_TYPE",
+				"The request content type is not supported. Send application/json."));
 	}
 
 	@ExceptionHandler(Exception.class)
