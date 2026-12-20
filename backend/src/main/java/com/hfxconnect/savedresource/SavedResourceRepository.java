@@ -1,11 +1,13 @@
 package com.hfxconnect.savedresource;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 public interface SavedResourceRepository extends JpaRepository<SavedResource, Long> {
@@ -17,6 +19,17 @@ public interface SavedResourceRepository extends JpaRepository<SavedResource, Lo
 	 * authoritative; see {@code SavedResourceService#save}.
 	 */
 	boolean existsByUserIdAndResource_Id(UUID userId, UUID resourceId);
+
+	/**
+	 * Inserts the relation unless it already exists. PostgreSQL resolves a concurrent duplicate inside the
+	 * statement, so there is no constraint violation to recover from: one that escapes a repository call marks
+	 * the surrounding transaction rollback-only, and catching it would not prevent the failure at commit.
+	 */
+	@Modifying
+	@Query(value = "INSERT INTO saved_resources (user_id, resource_id, created_at) "
+			+ "VALUES (:userId, :resourceId, :createdAt) "
+			+ "ON CONFLICT ON CONSTRAINT saved_resources_user_resource_key DO NOTHING", nativeQuery = true)
+	int insertIfAbsent(UUID userId, UUID resourceId, Instant createdAt);
 
 	/**
 	 * Idempotent by construction: deletes zero or one row and never throws
