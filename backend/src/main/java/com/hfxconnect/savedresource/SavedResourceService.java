@@ -12,13 +12,13 @@ import com.hfxconnect.resource.ResourceOperatingHours;
 import com.hfxconnect.resource.ResourceOperatingHoursRepository;
 import com.hfxconnect.resource.ResourceRepository;
 import com.hfxconnect.resource.ResourceSummaryResponse;
+import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -76,25 +76,12 @@ public class SavedResourceService {
 			return;
 		}
 
-		CommunityResource resource = resourceRepository.findById(resourceId)
+		resourceRepository.findById(resourceId)
 				.filter(CommunityResource::isActive)
 				.orElseThrow(() -> ResourceNotFoundException.byId(resourceId));
 
-		try {
-			// saveAndFlush: forces the insert (and any constraint violation)
-			// to happen synchronously in this try block, the same reasoning
-			// ResourceService.create applies to its own duplicate-slug race.
-			savedResourceRepository.saveAndFlush(new SavedResource(userId, resource));
-		} catch (DataIntegrityViolationException ex) {
-			// A concurrent request already inserted the identical
-			// (userId, resourceId) row between the exists() check above and
-			// this insert. The desired end state — this resource is saved —
-			// is already true, so this is a successful outcome, not a
-			// conflict: the database's own unique constraint
-			// (saved_resources_user_resource_key, V8) is what actually
-			// guarantees at most one row, this catch just keeps the race
-			// from surfacing as an unexpected 500.
-		}
+		// A concurrent request may have saved it since the check above. That is still success, not a conflict.
+		savedResourceRepository.insertIfAbsent(userId, resourceId, Instant.now());
 	}
 
 	/**

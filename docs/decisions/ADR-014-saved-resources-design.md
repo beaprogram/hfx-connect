@@ -68,12 +68,15 @@ single-request case), but the database's `UNIQUE (user_id,
 resource_id)` constraint (`V8`) is what actually prevents a duplicate
 row under a genuine concurrent-request race — two near-simultaneous
 save requests can both pass the existence check before either commits.
-The service catches the resulting
-`DataIntegrityViolationException` from the losing insert and treats it
-as success (the resource ends up saved either way, which is exactly
-what idempotent `PUT` semantics promise), rather than surfacing a `500`
-or `409` for what is, from the caller's perspective, not an error at
-all.
+The service therefore inserts with `ON CONFLICT DO NOTHING`, so the
+losing request succeeds without an error (the resource ends up saved
+either way, which is exactly what idempotent `PUT` semantics promise).
+
+The first version caught the losing insert's
+`DataIntegrityViolationException` instead. That did not work: an
+exception leaving a repository call marks the surrounding transaction
+rollback-only, so the swallowed error returned as a `500` at commit.
+`SavedResourceConcurrencyIntegrationTest` reproduces the race.
 
 ### Deactivation vs. Deletion — the Relation Outlives a Resource's Active Flag, Not Its Row
 
@@ -160,8 +163,8 @@ an unvalidated caller-supplied destination.
 ## Consequences
 
 - Saving a resource is exactly one indexed lookup (`existsBy...`) plus,
-  in the common case, one insert; a race is resolved by one caught
-  exception on the rare losing side — no additional locking, retry loop,
+  in the common case, one insert; a race is resolved inside the
+  insert statement itself — no additional locking, retry loop,
   or distributed coordination was needed for a single-Postgres-instance
   deployment.
 - The saved list excluding inactive resources, while preserving the
