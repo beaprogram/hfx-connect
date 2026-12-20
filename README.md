@@ -20,7 +20,7 @@ Not deployed yet. The full stack runs locally with the steps in [Quick start](#q
 
 | Result | Measured | Source |
 |---|---|---|
-| Automated tests | 1,277 passing in CI: 738 backend tests (JUnit, Mockito, Testcontainers on PostgreSQL with PostGIS) and 539 frontend Jest tests in 69 suites | [CI workflow](.github/workflows/ci.yml) |
+| Automated tests | 1,279 passing in CI: 740 backend tests (JUnit, Mockito, Testcontainers on PostgreSQL with PostGIS) and 539 frontend Jest tests in 69 suites | [CI workflow](.github/workflows/ci.yml) |
 | Test isolation | The backend suite passes in both default and reverse-alphabetical class order against one shared database | [CategoryApiIntegrationTest.java](backend/src/test/java/com/hfxconnect/category/CategoryApiIntegrationTest.java) |
 | API surface | 57 REST endpoints across 14 controllers under `/api/v1`, documented with OpenAPI | [API documentation](docs/api/README.md) |
 | Design record | 17 architecture decision records and 11 versioned Flyway migrations | [docs/decisions](docs/decisions/), [migrations](backend/src/main/resources/db/migration) |
@@ -74,11 +74,11 @@ The API contract is live at http://localhost:8080/swagger-ui.html. `docker compo
 ## Tests
 
 ```bash
-cd backend && ./mvnw verify                # 738 tests, needs Docker for Testcontainers
+cd backend && ./mvnw verify                # 740 tests, needs Docker for Testcontainers
 cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run build
 ```
 
-Current verified count: **1,277 tests** (738 backend, 539 frontend), passing in [CI](.github/workflows/ci.yml) on every push and pull request.
+Current verified count: **1,279 tests** (740 backend, 539 frontend), passing in [CI](.github/workflows/ci.yml) on every push and pull request.
 
 ## Tech stack
 
