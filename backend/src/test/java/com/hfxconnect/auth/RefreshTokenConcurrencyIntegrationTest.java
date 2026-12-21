@@ -125,7 +125,7 @@ class RefreshTokenConcurrencyIntegrationTest extends AbstractPostgresIntegration
 		Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
 		while (Instant.now().isBefore(deadline)) {
 			Integer waiting = jdbc.queryForObject(
-					"SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted", Integer.class);
+					"SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted", Integer.class);
 			if (waiting != null && waiting >= expected) {
 				return;
 			}
