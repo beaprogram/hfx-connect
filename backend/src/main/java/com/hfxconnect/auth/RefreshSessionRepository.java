@@ -1,9 +1,11 @@
 package com.hfxconnect.auth;
 
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -11,6 +13,15 @@ import org.springframework.data.repository.query.Param;
 public interface RefreshSessionRepository extends JpaRepository<RefreshSession, UUID> {
 
 	Optional<RefreshSession> findByTokenHash(String tokenHash);
+
+	/**
+	 * The same lookup, holding a row lock until the caller's transaction ends. Every read that leads to
+	 * rotating or revoking a session goes through this, so two requests presenting one token are decided one
+	 * after the other: the second sees what the first committed.
+	 */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("SELECT s FROM RefreshSession s WHERE s.tokenHash = :tokenHash")
+	Optional<RefreshSession> findByTokenHashForUpdate(@Param("tokenHash") String tokenHash);
 
 	/**
 	 * Bulk-revokes every currently-active session in a family in one

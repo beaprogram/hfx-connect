@@ -43,6 +43,20 @@ function clearPrivateContributionCaches(queryClient: QueryClient): void {
  */
 const EXPIRY_BUFFER_MS = 10_000;
 
+/**
+ * Every tab shares one refresh cookie, and each refresh rotates it (ADR-008). Two tabs refreshing at the same
+ * moment would present the same cookie twice, which the server must treat as reuse and answer by ending the
+ * sign-in. A Web Lock makes tabs take turns, so the second tab sends the cookie the first one just received.
+ * Browsers without the Web Locks API fall back to this tab's own single-flight only.
+ */
+const REFRESH_LOCK_NAME = "hfx-connect-refresh";
+
+export function acrossTabs<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
+  // The lock is held until the returned promise settles, which is what makes the tabs take turns.
+  return locks ? (locks.request(REFRESH_LOCK_NAME, task) as Promise<T>) : task();
+}
+
 export type AuthState =
   | { status: "loading" }
   | { status: "authenticated"; user: UserResponse; accessToken: string; expiresAt: number }
@@ -135,7 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applySession]);
 
   const refreshOnce = useCallback((): Promise<string | null> => {
-    refreshPromiseRef.current ??= performRefresh().finally(() => {
+    refreshPromiseRef.current ??= acrossTabs(performRefresh).finally(() => {
       refreshPromiseRef.current = null;
     });
     return refreshPromiseRef.current;

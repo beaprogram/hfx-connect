@@ -9,6 +9,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.hfxconnect.user.AccountStatus;
+import com.hfxconnect.user.Role;
+import com.hfxconnect.user.TestUserFactory;
 import com.hfxconnect.user.User;
 import java.time.Instant;
 import java.util.Optional;
@@ -32,9 +35,8 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
  * {@link RefreshSessionRepositoryIntegrationTest}.
  *
  * <p>{@link #transactionManager} is mocked but returns a real
- * {@link SimpleTransactionStatus} so {@code TransactionTemplate} (used
- * internally by {@code revokeFamilyInNewTransaction}/
- * {@code revokeSessionInNewTransaction}) can actually execute its callback —
+ * {@link SimpleTransactionStatus} so {@code TransactionTemplate} (which
+ * {@code rotate} runs in) can actually execute its callback —
  * this test cares that the callback runs and what it does to the mocked
  * repository, not about real transactional commit semantics, which
  * {@link AuthSessionApiIntegrationTest} verifies against the real database.
@@ -77,11 +79,12 @@ class RefreshSessionServiceTest {
 
 	@Test
 	void rotatingAValidSessionRevokesItAndCreatesAReplacementInTheSameFamily() {
+		stubNewTransactionSupport();
 		User user = new User("student@example.org", "student@example.org", "hash");
 		UUID familyId = UUID.randomUUID();
 		RefreshSession existing = new RefreshSession(user, "irrelevant-hash", familyId, Instant.now().plusSeconds(TTL_SECONDS));
 		String rawToken = "presented-raw-token";
-		when(refreshSessionRepository.findByTokenHash(RefreshTokenGenerator.hash(rawToken)))
+		when(refreshSessionRepository.findByTokenHashForUpdate(RefreshTokenGenerator.hash(rawToken)))
 				.thenReturn(Optional.of(existing));
 		when(refreshSessionRepository.saveAndFlush(any(RefreshSession.class)))
 				.thenAnswer(invocation -> invocation.getArgument(0));
@@ -96,7 +99,8 @@ class RefreshSessionServiceTest {
 
 	@Test
 	void rotatingAnUnknownTokenThrowsInvalidRefreshToken() {
-		when(refreshSessionRepository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+		stubNewTransactionSupport();
+		when(refreshSessionRepository.findByTokenHashForUpdate(anyString())).thenReturn(Optional.empty());
 
 		assertThatThrownBy(() -> refreshSessionService.rotate("unknown-token"))
 				.isInstanceOf(InvalidRefreshTokenException.class);
@@ -104,9 +108,10 @@ class RefreshSessionServiceTest {
 
 	@Test
 	void rotatingAnExpiredSessionThrowsRefreshTokenExpired() {
+		stubNewTransactionSupport();
 		User user = new User("student@example.org", "student@example.org", "hash");
 		RefreshSession expired = new RefreshSession(user, "hash", UUID.randomUUID(), Instant.now().minusSeconds(60));
-		when(refreshSessionRepository.findByTokenHash(anyString())).thenReturn(Optional.of(expired));
+		when(refreshSessionRepository.findByTokenHashForUpdate(anyString())).thenReturn(Optional.of(expired));
 
 		assertThatThrownBy(() -> refreshSessionService.rotate("expired-token"))
 				.isInstanceOf(RefreshTokenExpiredException.class);
@@ -121,7 +126,7 @@ class RefreshSessionServiceTest {
 		UUID familyId = UUID.randomUUID();
 		RefreshSession alreadyRevoked = new RefreshSession(user, "hash", familyId, Instant.now().plusSeconds(TTL_SECONDS));
 		alreadyRevoked.revoke();
-		when(refreshSessionRepository.findByTokenHash(anyString())).thenReturn(Optional.of(alreadyRevoked));
+		when(refreshSessionRepository.findByTokenHashForUpdate(anyString())).thenReturn(Optional.of(alreadyRevoked));
 
 		assertThatThrownBy(() -> refreshSessionService.rotate("reused-token"))
 				.isInstanceOf(RefreshTokenReusedException.class);
@@ -133,39 +138,68 @@ class RefreshSessionServiceTest {
 	}
 
 	@Test
+	void anUnavailableAccountGetsNoNewSessionAndItsTokenIsConsumed() {
+		stubNewTransactionSupport();
+		User suspended = TestUserFactory.withRoleAndStatus(Role.USER, AccountStatus.SUSPENDED);
+		RefreshSession session = new RefreshSession(suspended, "hash", UUID.randomUUID(), Instant.now().plusSeconds(TTL_SECONDS));
+		when(refreshSessionRepository.findByTokenHashForUpdate(anyString())).thenReturn(Optional.of(session));
+
+		assertThatThrownBy(() -> refreshSessionService.rotate("suspended-token"))
+				.isInstanceOf(AccountUnavailableException.class);
+
+		assertThat(session.isRevoked()).isTrue();
+		verify(refreshSessionRepository, never()).saveAndFlush(any());
+	}
+
+	@Test
+	void aRefusedRotationStillCommitsSoItsRevocationsSurvive() {
+		stubNewTransactionSupport();
+		RefreshSession alreadyRevoked = new RefreshSession(
+				new User("student@example.org", "student@example.org", "hash"), "hash", UUID.randomUUID(),
+				Instant.now().plusSeconds(TTL_SECONDS));
+		alreadyRevoked.revoke();
+		when(refreshSessionRepository.findByTokenHashForUpdate(anyString())).thenReturn(Optional.of(alreadyRevoked));
+
+		assertThatThrownBy(() -> refreshSessionService.rotate("reused-token")).isInstanceOf(RefreshTokenReusedException.class);
+
+		verify(transactionManager).commit(any());
+		verify(transactionManager, never()).rollback(any());
+	}
+
+	@Test
 	void revokeByRawTokenWithNullTokenDoesNothing() {
 		refreshSessionService.revokeByRawToken(null);
 
-		verify(refreshSessionRepository, never()).findByTokenHash(any());
+		verify(refreshSessionRepository, never()).findByTokenHashForUpdate(any());
 	}
 
 	@Test
 	void revokeByRawTokenWithBlankTokenDoesNothing() {
 		refreshSessionService.revokeByRawToken("   ");
 
-		verify(refreshSessionRepository, never()).findByTokenHash(any());
+		verify(refreshSessionRepository, never()).findByTokenHashForUpdate(any());
 	}
 
 	@Test
 	void revokeByRawTokenWithAnUnknownTokenDoesNotThrow() {
-		when(refreshSessionRepository.findByTokenHash(anyString())).thenReturn(Optional.empty());
+		when(refreshSessionRepository.findByTokenHashForUpdate(anyString())).thenReturn(Optional.empty());
 
 		refreshSessionService.revokeByRawToken("unknown-token");
 
-		verify(refreshSessionRepository).findByTokenHash(anyString());
+		verify(refreshSessionRepository).findByTokenHashForUpdate(anyString());
 	}
 
 	@Test
-	void revokeByRawTokenWithAKnownTokenRevokesIt() {
+	void revokeByRawTokenWithAKnownTokenRevokesItsWholeFamily() {
 		User user = new User("student@example.org", "student@example.org", "hash");
 		RefreshSession session = new RefreshSession(user, "hash", UUID.randomUUID(), Instant.now().plusSeconds(TTL_SECONDS));
 		String rawToken = "known-token";
-		when(refreshSessionRepository.findByTokenHash(eq(RefreshTokenGenerator.hash(rawToken))))
+		when(refreshSessionRepository.findByTokenHashForUpdate(eq(RefreshTokenGenerator.hash(rawToken))))
 				.thenReturn(Optional.of(session));
 
 		refreshSessionService.revokeByRawToken(rawToken);
 
-		assertThat(session.isRevoked()).isTrue();
+		verify(refreshSessionRepository).revokeAllActiveInFamily(eq(session.getFamilyId()), any(Instant.class));
 	}
 
 }

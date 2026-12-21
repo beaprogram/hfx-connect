@@ -4,7 +4,6 @@ import com.hfxconnect.user.AccountStatus;
 import com.hfxconnect.user.User;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -23,7 +22,7 @@ public class RefreshSessionService {
 
 	private final RefreshSessionRepository refreshSessionRepository;
 	private final long refreshTokenTtlSeconds;
-	private final TransactionTemplate requiresNewTransactionTemplate;
+	private final TransactionTemplate ownTransaction;
 
 	public RefreshSessionService(
 			RefreshSessionRepository refreshSessionRepository,
@@ -31,8 +30,10 @@ public class RefreshSessionService {
 			PlatformTransactionManager transactionManager) {
 		this.refreshSessionRepository = refreshSessionRepository;
 		this.refreshTokenTtlSeconds = refreshTokenTtlSeconds;
-		this.requiresNewTransactionTemplate = new TransactionTemplate(transactionManager);
-		this.requiresNewTransactionTemplate.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
+		// REQUIRES_NEW: rotation commits on its own even if a caller is inside a transaction, so a caller's
+		// rollback can never undo a revocation.
+		this.ownTransaction = new TransactionTemplate(transactionManager);
+		this.ownTransaction.setPropagationBehavior(TransactionTemplate.PROPAGATION_REQUIRES_NEW);
 	}
 
 	public record IssuedRefreshToken(String rawToken, Instant expiresAt) {
@@ -49,69 +50,72 @@ public class RefreshSessionService {
 	}
 
 	/**
-	 * The full refresh sequence: hash the presented token, locate its
-	 * session, validate it, and — only if valid — revoke it and create its
-	 * replacement in the same family. See ADR-008's "Reuse detection" and
-	 * "Concurrency" sections for why an already-revoked session presented
-	 * again revokes the whole family rather than just failing quietly.
+	 * The full refresh sequence: lock the presented token's session, validate it, and only if it is still
+	 * valid revoke it and create its replacement in the same family. See ADR-008.
 	 *
-	 * <p>The reuse-detection and account-unavailable branches both revoke a
-	 * session (or a whole family) and then throw — a write that must survive
-	 * even though this method is about to signal failure. A plain
-	 * {@code @Transactional} method here would roll that write back along
-	 * with everything else when the exception propagates (Spring's default
-	 * behavior for any unchecked exception); {@code noRollbackFor} was tried
-	 * first and, verified empirically against the real running app and
-	 * database (not just this class's own mocked unit tests, which cannot
-	 * exercise real transaction demarcation at all), did not prevent the
-	 * rollback in this project's stack. Both revocations are therefore
-	 * committed in their own independent, immediately-committing
-	 * {@code PROPAGATION_REQUIRES_NEW} transaction — see
-	 * {@link #revokeFamilyInNewTransaction} and
-	 * {@link #revokeSessionInNewTransaction} — before the exception is
-	 * thrown, so they persist regardless of what happens afterward in this
-	 * method's own (read-only, by that point) transaction.
+	 * <p>Everything happens in one transaction of its own that always commits, even when the refresh is
+	 * refused, because two refusals write: reuse revokes the whole family, and an unavailable account consumes
+	 * the token. The method therefore returns the refusal from the transaction and throws it only after the
+	 * commit. Throwing inside would roll those writes back.
+	 *
+	 * <p>The row lock is what makes rotation atomic. A second request with the same token waits for the first
+	 * to commit and then finds the session already rotated, which is reuse.
 	 */
-	@Transactional
 	public RotatedRefreshToken rotate(String presentedRawToken) {
 		String tokenHash = RefreshTokenGenerator.hash(presentedRawToken);
-		RefreshSession session = refreshSessionRepository.findByTokenHash(tokenHash)
-				.orElseThrow(InvalidRefreshTokenException::new);
+		RotationOutcome outcome = ownTransaction.execute(status -> rotateLocked(tokenHash));
+		if (outcome == null || outcome.refusal() != null) {
+			throw outcome == null ? new InvalidRefreshTokenException() : outcome.refusal();
+		}
+		return outcome.rotated();
+	}
 
+	private RotationOutcome rotateLocked(String tokenHash) {
+		RefreshSession session = refreshSessionRepository.findByTokenHashForUpdate(tokenHash).orElse(null);
+		if (session == null) {
+			return RotationOutcome.refused(new InvalidRefreshTokenException());
+		}
 		if (session.isRevoked()) {
-			// Either already rotated away by an earlier refresh, already
-			// revoked by a logout, or a genuine stolen-token replay. Every
-			// one of those cases means this exact token must never be
-			// trusted again — and since we can no longer tell which case it
-			// is, the safe response is to kill the entire family.
-			revokeFamilyInNewTransaction(session.getFamilyId());
-			throw new RefreshTokenReusedException();
+			// Already rotated by an earlier refresh, revoked by a logout, or a replayed stolen token. They
+			// cannot be told apart, so this token and every session descended from it stop working.
+			refreshSessionRepository.revokeAllActiveInFamily(session.getFamilyId(), Instant.now());
+			return RotationOutcome.refused(new RefreshTokenReusedException());
 		}
 		if (session.isExpired()) {
-			throw new RefreshTokenExpiredException();
+			return RotationOutcome.refused(new RefreshTokenExpiredException());
 		}
 
 		User user = session.getUser();
 		if (user.getStatus() != AccountStatus.ACTIVE) {
-			// Checked before rotation, not after: an account that has
-			// become unavailable since its last refresh (e.g. suspended)
-			// must not be handed a fresh session — but the presented token
-			// is still consumed (revoked) so it can't be retried either.
-			revokeSessionInNewTransaction(session.getId());
-			throw new AccountUnavailableException();
+			// Checked before rotation: an account suspended since its last refresh gets no new session, and the
+			// presented token is consumed so it cannot be retried.
+			session.revoke();
+			return RotationOutcome.refused(new AccountUnavailableException());
 		}
 
 		session.markUsed();
 		CreatedSession replacement = createSession(user, session.getFamilyId());
 		session.replaceWith(replacement.entity().getId());
+		return RotationOutcome.succeeded(
+				new RotatedRefreshToken(replacement.issued().rawToken(), replacement.issued().expiresAt(), user));
+	}
 
-		return new RotatedRefreshToken(replacement.issued().rawToken(), replacement.issued().expiresAt(), user);
+	private record RotationOutcome(RotatedRefreshToken rotated, RuntimeException refusal) {
+
+		static RotationOutcome succeeded(RotatedRefreshToken rotated) {
+			return new RotationOutcome(rotated, null);
+		}
+
+		static RotationOutcome refused(RuntimeException refusal) {
+			return new RotationOutcome(null, refusal);
+		}
+
 	}
 
 	/**
-	 * Idempotent and safe by design: a missing or unknown token simply does
-	 * nothing (no exception, no signal to the caller about whether a session
-	 * existed) — see {@code LogoutService}, which never needs to know.
+	 * Logout ends the whole sign-in, not just the presented session. The token may be a few rotations old,
+	 * for example a cookie from before another tab refreshed, and revoking only that one would leave its
+	 * descendants working. Safe and idempotent: a missing or unknown token does nothing and reveals nothing.
 	 */
 	@Transactional
 	public void revokeByRawToken(String presentedRawToken) {
@@ -119,20 +123,8 @@ public class RefreshSessionService {
 			return;
 		}
 		String tokenHash = RefreshTokenGenerator.hash(presentedRawToken);
-		Optional<RefreshSession> session = refreshSessionRepository.findByTokenHash(tokenHash);
-		session.ifPresent(RefreshSession::revoke);
-	}
-
-	/** Revokes every still-active session in a family, committed independently of the caller's own transaction. */
-	private void revokeFamilyInNewTransaction(UUID familyId) {
-		requiresNewTransactionTemplate.executeWithoutResult(
-				status -> refreshSessionRepository.revokeAllActiveInFamily(familyId, Instant.now()));
-	}
-
-	/** Revokes exactly one session by id, committed independently of the caller's own transaction. */
-	private void revokeSessionInNewTransaction(UUID sessionId) {
-		requiresNewTransactionTemplate.executeWithoutResult(status ->
-				refreshSessionRepository.findById(sessionId).ifPresent(RefreshSession::revoke));
+		refreshSessionRepository.findByTokenHashForUpdate(tokenHash).ifPresent(
+				session -> refreshSessionRepository.revokeAllActiveInFamily(session.getFamilyId(), Instant.now()));
 	}
 
 	private record CreatedSession(IssuedRefreshToken issued, RefreshSession entity) {
