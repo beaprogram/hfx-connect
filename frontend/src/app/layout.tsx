@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DemoNotice } from "@/components/demo-notice";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { QueryProvider } from "@/lib/query/query-provider";
@@ -30,6 +31,7 @@ export default function RootLayout({
         </a>
         <QueryProvider>
           <AuthProvider>
+            <DemoNotice />
             <SiteHeader />
             <main id="main-content" className="flex flex-1 flex-col">
               {children}

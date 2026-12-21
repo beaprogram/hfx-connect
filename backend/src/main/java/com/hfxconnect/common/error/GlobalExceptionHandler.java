@@ -1,9 +1,11 @@
 package com.hfxconnect.common.error;
 
+import com.hfxconnect.common.ratelimit.RateLimitExceededException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -32,6 +34,13 @@ public class GlobalExceptionHandler {
 	public ResponseEntity<ApiError> handleValidationException(ValidationException ex) {
 		return ResponseEntity.status(ex.getStatus()).body(ApiError.ofValidation(
 				ex.getStatus().value(), ex.getCode(), ex.getMessage(), ex.getFieldErrors()));
+	}
+
+	@ExceptionHandler(RateLimitExceededException.class)
+	public ResponseEntity<ApiError> handleRateLimit(RateLimitExceededException ex) {
+		return ResponseEntity.status(ex.getStatus())
+				.header(HttpHeaders.RETRY_AFTER, Long.toString(ex.getRetryAfterSeconds()))
+				.body(ApiError.of(ex.getStatus().value(), ex.getCode(), ex.getMessage()));
 	}
 
 	@ExceptionHandler(ApiException.class)

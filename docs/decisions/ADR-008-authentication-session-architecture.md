@@ -323,15 +323,20 @@ work of its own.
 
 ## Honest Limitations Not Solved By This ADR
 
-- **No rate limiting exists.** Login is not brute-force protected in any way —
-  the same email/password pair can be attempted an unlimited number of times with
-  no lockout, backoff, or CAPTCHA. A robust implementation needs infrastructure
-  (a shared counter store surviving multiple backend instances — Redis, or
-  equivalent) this milestone's scope does not include; building an in-memory
-  single-instance limiter would create false confidence (it provides zero
-  protection the moment more than one backend instance runs, which any real
-  deployment eventually does) without being clearly labeled as such, so none was
-  added. This is deferred, honestly, to a later security/deployment milestone.
+- **Rate limiting is per instance only.** An earlier version of this section
+  said no limiter existed and argued that an in-memory one would give false
+  confidence. The public demo changed that trade-off: it runs exactly one
+  instance and is open to anyone. `common/ratelimit` now counts, in the
+  instance's memory, sign-in attempts per email (10 per 15 minutes by default),
+  registrations across the whole service (30 per hour), and contributions per
+  signed-in account (20 per hour). Refusals are `429 RATE_LIMITED` with a
+  `Retry-After` header. The limits are deliberately not keyed on client IP:
+  behind Render's and Vercel's proxies the address comes from a header the
+  client can set. What this does not give: limits shared across instances (a
+  second instance doubles every budget), survival across restarts, or protection
+  against one attacker trying one password across many emails. A shared store
+  (Redis or a database table) is still the fix before running more than one
+  instance.
 - **No automated dependency-vulnerability scanning is configured in this
   project** (not introduced by this milestone, and not present in any earlier
   one either) — `./mvnw dependency:tree` was reviewed manually for this

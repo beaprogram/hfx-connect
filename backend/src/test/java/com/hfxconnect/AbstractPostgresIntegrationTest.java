@@ -23,9 +23,18 @@ import org.testcontainers.utility.DockerImageName;
  * fallback default for it (see ADR-008 and that file's own comment), so every
  * Spring-context test needs a real value from somewhere; this is that
  * somewhere, kept out of the application's own shipped configuration.
+ *
+ * <p>The rate limits are raised for the same reason: the suite is one very busy visitor.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@TestPropertySource(properties = "app.jwt.secret=test-only-signing-secret-never-used-outside-the-test-suite-32bytes")
+@TestPropertySource(properties = {
+		"app.jwt.secret=test-only-signing-secret-never-used-outside-the-test-suite-32bytes",
+		// The suite signs in and registers far more often than any real visitor. RateLimitIntegrationTest
+		// lowers these again to test the limits themselves.
+		"app.rate-limit.login-per-email=1000000",
+		"app.rate-limit.registrations-per-hour=1000000",
+		"app.rate-limit.contributions-per-user-per-hour=1000000"
+})
 public abstract class AbstractPostgresIntegrationTest {
 
 	@ServiceConnection
