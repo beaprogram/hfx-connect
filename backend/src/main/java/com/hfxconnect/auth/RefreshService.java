@@ -1,7 +1,6 @@
 package com.hfxconnect.auth;
 
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Refresh: validates and rotates the presented refresh token (see
@@ -20,7 +19,7 @@ public class RefreshService {
 		this.accessTokenService = accessTokenService;
 	}
 
-	@Transactional
+	/** Not transactional: rotation commits in its own transaction before an access token is issued. */
 	public AuthSessionResult refresh(String presentedRawToken) {
 		if (presentedRawToken == null || presentedRawToken.isBlank()) {
 			throw new AuthenticationRequiredException();

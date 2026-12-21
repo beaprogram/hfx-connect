@@ -148,18 +148,36 @@ every session descended from that original login is killed, forcing a fresh logi
 everywhere. This is strictly better than doing nothing, at the cost of one extra
 indexed `UPDATE ... WHERE family_id = ?` — a worthwhile trade.
 
-**Concurrency:** the entire rotate-or-reject sequence (lookup → validate → revoke
-old → create new) runs inside one `@Transactional` method. Two genuinely
-simultaneous refresh requests presenting the *same* token both attempt to update
-the same already-non-revoked row; the database's own row-level locking under
-`READ_COMMITTED` (this project's configured isolation level — see
-`docs/database/README.md`) serializes the two updates, so only one request
-observes the row as "not yet revoked" and wins the rotation — the other observes
-it as already revoked once its own transaction proceeds and is correctly treated as
-a reuse attempt. This is a real, if unlikely, false-positive path (two legitimate
-concurrent tabs refreshing at once could trigger family-wide revocation), documented
-as a known limitation rather than solved with more complex request coalescing,
-which this milestone's scope doesn't justify.
+**Concurrency (corrected December 2026):** the first version of this section said
+that PostgreSQL's row locking under `READ_COMMITTED` serialized two refreshes of
+the same token, so only one could win. That was wrong. `rotate()` read the session
+with a plain `SELECT` and marked it revoked later, when Hibernate flushed an
+`UPDATE ... WHERE id = ?`. Two requests could both read the row as active, and the
+second `UPDATE` simply waited for the first and then succeeded, because nothing in
+its `WHERE` clause re-checked `revoked_at`. Both requests got a new, valid session in
+the same family. `RefreshTokenConcurrencyIntegrationTest` reproduces this
+deterministically: it holds the row lock until both requests are waiting, then
+releases them together.
+
+The fix reads the session with `SELECT ... FOR NO KEY UPDATE`
+(`findByTokenHashForUpdate`, a `PESSIMISTIC_WRITE` lock) and keeps the lock until the
+rotation commits. The second request waits, then sees the committed rotation and is
+treated as reuse, so the family is revoked. That is the strict response the reuse
+rule above calls for: the server cannot tell a duplicate request from a replayed
+stolen token.
+
+The cost is that two tabs refreshing at the same instant would end the sign-in.
+The frontend prevents that instead of the server tolerating it: every tab refreshes
+under one Web Lock (`acrossTabs` in `auth-provider.tsx`), so tabs take turns and the
+second sends the cookie the first just received. Within one tab, a single in-flight
+promise already coalesced refreshes. A grace window that accepts a just-rotated
+token for a few seconds was considered and rejected, because it would let a
+replayed token through during that window.
+
+Logout locks the session the same way and revokes its whole family, not just the
+presented session. A cookie can be a few rotations old (another tab may have
+refreshed since), and revoking only that one row would leave its descendants
+working.
 
 ### Refresh-Session Schema
 
@@ -283,34 +301,25 @@ before.
   local dev and actively wrong for the real cross-site production topology; this
   is documented in `.env.example` and `backend/README.md`, not left implicit.
 
-## Implementation Note: `noRollbackFor` Did Not Prevent the Rollback — `REQUIRES_NEW` Does
+## Implementation Note: Refusals That Write Must Still Commit
 
-`RefreshSessionService.rotate()`'s reuse-detection and account-unavailable branches
-both revoke a session (or an entire family) and then throw — a write that must
-survive even though the method is about to signal failure. The first
-implementation used `@Transactional(noRollbackFor = {RefreshTokenReusedException.class,
-AccountUnavailableException.class})` on `rotate()` itself, the standard Spring
-mechanism for exactly this situation. **Verified empirically against the real
-running application and the real database** (this class's own mocked unit tests
-cannot exercise genuine Spring transaction demarcation at all, so they could not
-have caught this) that the revocation was still being rolled back: a live
-`login → refresh → present the same token again` sequence showed
-`REFRESH_TOKEN_REUSED` returned correctly, but a direct `psql` inspection of
-`refresh_sessions` immediately afterward showed the rotated-but-not-yet-reused
-sibling session still active (`revoked_at IS NULL`) — i.e., the bulk revoke had
-executed (confirmed by temporarily logging its returned row count) but did not
-persist. `noRollbackFor` was not effective here for reasons not further
-root-caused, given this milestone's scope; rather than trust an annotation whose
-observed behavior contradicted its documented contract, the fix uses explicit,
-unambiguous **programmatic** transaction control instead: a `TransactionTemplate`
-configured with `PROPAGATION_REQUIRES_NEW`, invoked from `rotate()`'s own
-(suspended, unaffected) transaction, so the revocation commits immediately and
-independently the moment its callback returns — regardless of anything that
-happens afterward, including the exception `rotate()` throws next. This is a
-concrete example of why this milestone's own manual, full-stack verification step
-(not just unit tests, and not just trusting a well-known annotation to behave as
-documented) is required, not optional — see `docs/milestones/milestone-05b-authentication-sessions.md`'s
-manual verification section for the exact reproduction.
+Two refusals change data: reuse revokes the family, and an unavailable account has
+its presented token consumed. Both must persist even though the request fails.
+
+The first implementation put `@Transactional(noRollbackFor = ...)` on `rotate()`,
+and live testing showed the revocation was still rolled back. The likely cause,
+found later: `RefreshService.refresh()` was itself `@Transactional`, so `rotate()`
+joined that outer transaction, and the exception rolled back the outer transaction
+when it left `refresh()`. `noRollbackFor` on the inner method does not govern the
+outer one. The second implementation committed each revocation in its own
+`REQUIRES_NEW` transaction. That could not survive the row lock above: the
+account-unavailable branch would have waited on a lock its own caller held.
+
+The current design (December 2026): `rotate()` runs one `REQUIRES_NEW` transaction
+that returns either the rotated session or the refusal. The transaction commits
+either way, and `rotate()` throws the refusal only after the commit.
+`RefreshService.refresh()` is no longer transactional, because it does no database
+work of its own.
 
 ## Honest Limitations Not Solved By This ADR
 

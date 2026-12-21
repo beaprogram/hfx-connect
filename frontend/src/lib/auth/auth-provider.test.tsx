@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
-import { AuthProvider, useAuth } from "./auth-provider";
+import { AuthProvider, acrossTabs, useAuth } from "./auth-provider";
 import { login, logout, refreshSession } from "@/lib/api/auth";
 import { ApiRequestError } from "@/lib/api/errors";
 
@@ -303,5 +303,21 @@ describe("AuthProvider", () => {
     // further automatic refresh attempts happened.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(mockRefreshSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes under a cross-tab lock when the browser provides one", async () => {
+    const request = jest.fn((_name: string, task: () => Promise<unknown>) => task());
+    Object.defineProperty(navigator, "locks", { value: { request }, configurable: true });
+    try {
+      await expect(acrossTabs(() => Promise.resolve("refreshed"))).resolves.toBe("refreshed");
+      expect(request).toHaveBeenCalledWith("hfx-connect-refresh", expect.any(Function));
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+
+  it("still refreshes in browsers without the Web Locks API", async () => {
+    expect((navigator as { locks?: unknown }).locks).toBeUndefined();
+    await expect(acrossTabs(() => Promise.resolve("refreshed"))).resolves.toBe("refreshed");
   });
 });
