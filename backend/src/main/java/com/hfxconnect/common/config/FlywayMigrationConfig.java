@@ -2,6 +2,7 @@ package com.hfxconnect.common.config;
 
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.jpa.autoconfigure.EntityManagerFactoryDependsOnPostProcessor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,17 +18,29 @@ import org.springframework.context.annotation.Configuration;
  * runs as part of application context startup, before the application is
  * considered ready — a failed migration fails application startup, which is
  * the intended fail-fast behavior.
+ *
+ * <p>The public demonstration also loads invented sample listings from
+ * {@code db/demo}. That folder is added only when {@code app.demo-data=true}, so
+ * no real deployment and no test database ever receives them by accident.
  */
 @Configuration
 public class FlywayMigrationConfig {
 
+	static final String SCHEMA_LOCATION = "classpath:db/migration";
+	static final String DEMO_DATA_LOCATION = "classpath:db/demo";
+
 	@Bean
-	public Flyway flyway(DataSource dataSource) {
+	public Flyway flyway(DataSource dataSource, @Value("${app.demo-data:false}") boolean demoData) {
 		Flyway flyway = Flyway.configure()
 				.dataSource(dataSource)
+				.locations(locations(demoData))
 				.load();
 		flyway.migrate();
 		return flyway;
+	}
+
+	static String[] locations(boolean demoData) {
+		return demoData ? new String[] {SCHEMA_LOCATION, DEMO_DATA_LOCATION} : new String[] {SCHEMA_LOCATION};
 	}
 
 	/**

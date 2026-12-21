@@ -1,6 +1,7 @@
 package com.hfxconnect.resourcesubmission;
 
 import com.hfxconnect.common.error.ApiError;
+import com.hfxconnect.common.ratelimit.RateLimits;
 import com.hfxconnect.security.CurrentUserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -43,9 +44,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class ResourceSubmissionController {
 
 	private final ResourceSubmissionService submissionService;
+	private final RateLimits rateLimits;
 
-	public ResourceSubmissionController(ResourceSubmissionService submissionService) {
+	public ResourceSubmissionController(ResourceSubmissionService submissionService, RateLimits rateLimits) {
 		this.submissionService = submissionService;
+		this.rateLimits = rateLimits;
 	}
 
 	@Operation(summary = "Propose a new resource", description = "Creates a PENDING_REVIEW submission owned by the current user. Does not create a public resource and never appears in public search, list, map, or nearby results. Requires a Bearer access token.")
@@ -61,6 +64,7 @@ public class ResourceSubmissionController {
 	public ResponseEntity<ResourceSubmissionResponse> create(
 			@AuthenticationPrincipal CurrentUserPrincipal principal,
 			@Valid @RequestBody ResourceSubmissionCreateRequest request) {
+		rateLimits.beforeContribution(principal.userId());
 		ResourceSubmissionResponse response = submissionService.create(principal.userId(), request);
 		return ResponseEntity.created(URI.create("/api/v1/users/me/resource-submissions/" + response.id())).body(response);
 	}

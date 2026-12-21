@@ -1,0 +1,53 @@
+# Render Blueprint for the public demo (free instance types, no payment method needed).
+# The database is a free Neon PostgreSQL project with PostGIS; its connection details are entered
+# in the Render dashboard when the Blueprint is applied and are never committed here.
+# Full steps: docs/deployment.md
+services:
+  - type: web
+    name: hfx-connect-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health
+    autoDeploy: false
+    envVars:
+      - key: SPRING_DATASOURCE_URL
+        sync: false
+      - key: SPRING_DATASOURCE_USERNAME
+        sync: false
+      - key: SPRING_DATASOURCE_PASSWORD
+        sync: false
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "4"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: AUTH_COOKIE_SECURE
+        value: "true"
+      - key: AUTH_COOKIE_SAME_SITE
+        value: "Lax"
+      - key: APP_DEMO_DATA
+        value: "true"
+
+  - type: web
+    name: hfx-connect
+    runtime: node
+    plan: free
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Where the frontend forwards /api/v1/*. Set to the backend's onrender.com URL.
+      - key: API_PROXY_TARGET
+        sync: false
+      # The frontend's own public URL, so the browser calls /api/v1 on the same origin.
+      - key: NEXT_PUBLIC_API_BASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_DEMO_MODE
+        value: "true"

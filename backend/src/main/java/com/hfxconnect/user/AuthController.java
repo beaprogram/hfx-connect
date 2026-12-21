@@ -8,6 +8,7 @@ import com.hfxconnect.auth.LogoutService;
 import com.hfxconnect.auth.RefreshCookieConfig;
 import com.hfxconnect.auth.RefreshService;
 import com.hfxconnect.common.error.ApiError;
+import com.hfxconnect.common.ratelimit.RateLimits;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -56,28 +57,33 @@ public class AuthController {
 	private final RefreshService refreshService;
 	private final LogoutService logoutService;
 	private final RefreshCookieConfig refreshCookieConfig;
+	private final RateLimits rateLimits;
 
 	public AuthController(
 			RegistrationService registrationService,
 			AuthenticationService authenticationService,
 			RefreshService refreshService,
 			LogoutService logoutService,
-			RefreshCookieConfig refreshCookieConfig) {
+			RefreshCookieConfig refreshCookieConfig,
+			RateLimits rateLimits) {
 		this.registrationService = registrationService;
 		this.authenticationService = authenticationService;
 		this.refreshService = refreshService;
 		this.logoutService = logoutService;
 		this.refreshCookieConfig = refreshCookieConfig;
+		this.rateLimits = rateLimits;
 	}
 
 	@Operation(summary = "Register a new account", description = "Always creates a USER-role, ACTIVE account with emailVerified=false — see ADR-007. Submitting role, status, emailVerified, passwordHash, or any other unrecognized field has no effect — it is ignored, not honored. Does not log the caller in.")
 	@ApiResponses({
 			@ApiResponse(responseCode = "201", description = "Account created"),
 			@ApiResponse(responseCode = "400", description = "Validation failure", content = @Content(schema = @Schema(implementation = ApiError.class))),
-			@ApiResponse(responseCode = "409", description = "An account with this email already exists", content = @Content(schema = @Schema(implementation = ApiError.class)))
+			@ApiResponse(responseCode = "409", description = "An account with this email already exists", content = @Content(schema = @Schema(implementation = ApiError.class))),
+			@ApiResponse(responseCode = "429", description = "Too many registrations; see Retry-After", content = @Content(schema = @Schema(implementation = ApiError.class)))
 	})
 	@PostMapping("/register")
 	public ResponseEntity<UserResponse> register(@Valid @RequestBody RegistrationRequest request) {
+		rateLimits.beforeRegistration();
 		UserResponse response = registrationService.register(request);
 		return ResponseEntity.status(HttpStatus.CREATED).body(response);
 	}
@@ -87,10 +93,12 @@ public class AuthController {
 			@ApiResponse(responseCode = "200", description = "Login succeeded"),
 			@ApiResponse(responseCode = "400", description = "Validation failure", content = @Content(schema = @Schema(implementation = ApiError.class))),
 			@ApiResponse(responseCode = "401", description = "Invalid email or password", content = @Content(schema = @Schema(implementation = ApiError.class))),
-			@ApiResponse(responseCode = "403", description = "Account is not available", content = @Content(schema = @Schema(implementation = ApiError.class)))
+			@ApiResponse(responseCode = "403", description = "Account is not available", content = @Content(schema = @Schema(implementation = ApiError.class))),
+			@ApiResponse(responseCode = "429", description = "Too many attempts for this email; see Retry-After", content = @Content(schema = @Schema(implementation = ApiError.class)))
 	})
 	@PostMapping("/login")
 	public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+		rateLimits.beforeLogin(request.email());
 		AuthSessionResult result = authenticationService.login(request.email(), request.password());
 		return okWithRefreshCookie(result);
 	}

@@ -1,6 +1,7 @@
 package com.hfxconnect.correctionreport;
 
 import com.hfxconnect.common.error.ApiError;
+import com.hfxconnect.common.ratelimit.RateLimits;
 import com.hfxconnect.security.CurrentUserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -41,9 +42,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class CorrectionReportController {
 
 	private final CorrectionReportService reportService;
+	private final RateLimits rateLimits;
 
-	public CorrectionReportController(CorrectionReportService reportService) {
+	public CorrectionReportController(CorrectionReportService reportService, RateLimits rateLimits) {
 		this.reportService = reportService;
+		this.rateLimits = rateLimits;
 	}
 
 	@Operation(summary = "Report an issue with a resource", description = "Creates a PENDING_REVIEW correction report owned by the current user against an active resource. Never modifies the target resource. Requires a Bearer access token.")
@@ -59,6 +62,7 @@ public class CorrectionReportController {
 	public ResponseEntity<CorrectionReportResponse> create(
 			@AuthenticationPrincipal CurrentUserPrincipal principal, @PathVariable UUID resourceId,
 			@Valid @RequestBody CorrectionReportCreateRequest request) {
+		rateLimits.beforeContribution(principal.userId());
 		CorrectionReportResponse response = reportService.create(principal.userId(), resourceId, request);
 		return ResponseEntity.created(URI.create("/api/v1/users/me/correction-reports/" + response.id())).body(response);
 	}
