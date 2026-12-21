@@ -47,3 +47,40 @@ jobs:
       - run: npm run typecheck
       - run: npm test -- --runInBand --watchman=false
       - run: npm run build
+
+  demo-image:
+    name: Demo image smoke test
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:17-3.5
+        env:
+          POSTGRES_DB: hfx_demo
+          POSTGRES_USER: hfx_demo
+          POSTGRES_PASSWORD: ci-only-not-a-secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hfx_demo" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      # The same image Render builds from render.yaml.
+      - run: docker build -t hfx-connect-api backend
+      - name: Start the API with the demo data on
+        run: |
+          docker run -d --name api --network host \
+            -e SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/hfx_demo \
+            -e SPRING_DATASOURCE_USERNAME=hfx_demo \
+            -e SPRING_DATASOURCE_PASSWORD=ci-only-not-a-secret \
+            -e JWT_SECRET="$(openssl rand -base64 48)" \
+            -e APP_DEMO_DATA=true -e PORT=8080 \
+            hfx-connect-api
+      - name: Health check and sample listings
+        run: |
+          for i in $(seq 1 60); do curl -fs localhost:8080/actuator/health && break; sleep 3; done
+          curl -fs localhost:8080/actuator/health | grep -q '"UP"'
+          total=$(curl -fs "localhost:8080/api/v1/resources?size=50" | jq '.totalElements')
+          echo "sample listings served: $total"
+          test "$total" -eq 32
+      - name: API log
+        if: failure()
+        run: docker logs api | tail -n 100
