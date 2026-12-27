@@ -12,9 +12,9 @@ filtering (6B), and PostGIS resource locations/nearby search (7A)), CORS
 support for the Milestone 4 public frontend,
 account registration (Milestone 5A), login/refresh/logout (Milestone 5B), and
 request authentication plus role-based authorization (Milestone 5C) — see
-[Category API](#category-api-v1categories),
-[Resource API](#resource-api-v1resources), [CORS](#cors),
-[Auth API](#auth-api-v1auth), and [Users API](#users-api-v1users) below.
+[Category API](#category-api-apiv1categories),
+[Resource API](#resource-api-apiv1resources), [CORS](#cors),
+[Auth API](#auth-api-apiv1auth), and [Users API](#users-api-apiv1users) below.
 PostgreSQL/PostGIS runs locally via Docker Compose, Flyway manages schema
 migrations, and `/actuator/health` reports live database health. Every
 authenticated request is verified by `com.hfxconnect.security
@@ -141,7 +141,7 @@ Full reference: `docs/api/README.md` and `docs/milestones/milestone-03a-category
 Interactive docs from a running backend: `http://localhost:8080/swagger-ui.html`.
 
 **`POST /api/v1/categories` requires a Bearer access token for an `ADMIN`
-account** (Milestone 5C — see [Auth API](#auth-api-v1auth) for how to get one).
+account** (Milestone 5C — see [Auth API](#auth-api-apiv1auth) for how to get one).
 
 ```bash
 # Create (requires an ADMIN access token — see the Auth API section)
@@ -382,7 +382,7 @@ Full reference: `docs/api/README.md`,
 
 **None of the four endpoints below require an access token** — they are how a
 caller obtains one in the first place (Milestone 5C added request
-authentication for every *other* route — see [Users API](#users-api-v1users)
+authentication for every *other* route — see [Users API](#users-api-apiv1users)
 and `docs/architecture/security-architecture.md`).
 
 ```bash
