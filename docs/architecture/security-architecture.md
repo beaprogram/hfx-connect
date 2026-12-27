@@ -19,7 +19,7 @@
 | CORS | Explicit origin allowlist, credentials enabled only for it, `Authorization` header allowed (Milestone 5C), no wildcard |
 | Request-level authentication | `com.hfxconnect.security.JwtAuthenticationFilter` + `SecurityConfig` (Milestone 5C) — see below |
 | Role-based authorization | `SecurityConfig`'s route matrix (Milestone 5C) — see below |
-| Rate limiting | **None** — login accepts unlimited attempts |
+| Rate limiting | In memory, per instance: login per email, registration, contributions. No other route |
 | Access-token revocation | **None** — a compromised access token is valid until it naturally expires |
 | Frontend session | In-memory access token only, refresh-cookie-based restoration (Milestone 5C) — see below |
 
@@ -248,7 +248,8 @@ Authentication" and "Role-Based Authorization" above. See
 
 ## Honest Limitations
 
-- **No rate limiting.** Login accepts unlimited attempts. Deferred, as
+- **Small rate limits.** Login, registration and contributions are limited in memory for one instance (`RateLimits`).
+  A shared limiter is deferred, as
   before, to a later security/deployment milestone.
 - **No access-token revocation.** A compromised access token is valid until
   it naturally expires (≤15 minutes), independent of any account role/status

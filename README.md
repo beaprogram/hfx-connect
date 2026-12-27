@@ -107,14 +107,14 @@ docker-compose.yml       Local PostgreSQL with PostGIS
 
 ## Limitations
 
-- **No rate limiting and no access-token revocation.** Login accepts unlimited attempts, and a compromised access token stays valid until it expires (15 minutes by default). See the [security architecture](docs/architecture/security-architecture.md).
+- **Small rate limits and no access-token revocation.** Sign-in is limited to 10 attempts per email in 15 minutes, and registration and contributions have hourly limits. They are kept in memory for one instance, and other routes have none. A compromised access token stays valid until it expires (15 minutes by default). See the [security architecture](docs/architecture/security-architecture.md).
 - **No email delivery.** New accounts are never email-verified, and there is no password reset, MFA or social login.
 - **No update or delete endpoints** on the category and resource APIs, and no public UI for creating categories or entering a resource's location.
 - **Simple search.** Keyword search is a case-insensitive substring match with no ranking or typo tolerance ([ADR-010](docs/decisions/ADR-010-keyword-search-design.md)). Distance is straight-line, with no geocoding or routing.
 - **One interval per day** for operating hours, fixed to `America/Halifax` ([ADR-011](docs/decisions/ADR-011-operating-hours-and-open-now.md)).
 - **No notifications, reviewer assignment, bulk review, appeals, multi-member organizations or events** on top of the contribution, moderation and organization workflows.
 - **Map tiles** come from the public OpenStreetMap tile server, with no production tile provider.
-- **Not deployed**, and there is no seeded demo data yet.
+- **Not deployed.** Invented sample listings and a free hosting setup are ready ([deployment](docs/deployment.md)).
 
 ## Documentation
 
