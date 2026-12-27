@@ -348,8 +348,8 @@ already-used token revokes every session descended from the same login, not just
 that one.
 
 **None of the four endpoints above require an access token** — they are how a
-caller obtains one in the first place. **No rate limiting exists** — login
-accepts unlimited attempts; see ADR-008's honest limitations section.
+caller obtains one in the first place. Login accepts 10 attempts per
+email in 15 minutes and then answers `429`; see ADR-008 for the limits of that.
 
 ### Status codes
 
