@@ -84,8 +84,6 @@ Every milestone updates:
   written the day the work happens.
 - Architecture documents and ADRs, when the milestone makes or changes a significant
   technical decision.
-- `docs/career/resume-evidence.md` and `docs/career/interview-notes.md`, once the
-  milestone delivers a real, demonstrable feature.
 
 ## Quality Gate Before Every Push
 
