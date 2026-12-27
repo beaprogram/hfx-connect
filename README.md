@@ -22,7 +22,7 @@ Not deployed yet. The full stack runs locally with the steps in [Quick start](#q
 |---|---|---|
 | Automated tests | 1,300 passing in CI: 757 backend tests (JUnit, Mockito, Testcontainers on PostgreSQL with PostGIS) and 543 frontend Jest tests in 70 suites | [CI workflow](.github/workflows/ci.yml) |
 | Test isolation | The backend suite passes in both default and reverse-alphabetical class order against one shared database | [CategoryApiIntegrationTest.java](backend/src/test/java/com/hfxconnect/category/CategoryApiIntegrationTest.java) |
-| API surface | 57 REST endpoints across 14 controllers under `/api/v1`, documented with OpenAPI | [API documentation](docs/api/README.md) |
+| API surface | 57 REST endpoints across 15 controllers under `/api/v1`, documented with OpenAPI | [API documentation](docs/api/README.md) |
 | Design record | 17 architecture decision records and 11 versioned Flyway migrations | [docs/decisions](docs/decisions/), [migrations](backend/src/main/resources/db/migration) |
 
 ## Architecture
